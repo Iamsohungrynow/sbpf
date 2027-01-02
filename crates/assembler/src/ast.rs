@@ -422,6 +422,13 @@ struct LabelResolution {
     errors: Vec<CompileError>,
 }
 
+/// The `off` of a jump at byte offset `from` to byte offset `to`, or the
+/// distance in instructions if the 16-bit field can't hold it.
+fn jump_offset(from: u64, to: u64) -> Result<i16, i64> {
+    let distance = (to as i64 - from as i64) / 8 - 1;
+    i16::try_from(distance).map_err(|_| distance)
+}
+
 fn resolve_label_references(
     ast: &mut AST,
     arch: SbpfArch,
@@ -479,8 +486,8 @@ fn resolve_label_references(
                 };
 
                 if let Some(target_offset) = target_offset {
-                    let rel_offset = (target_offset as i64 - *offset as i64) / 8 - 1;
-                    if i16::try_from(rel_offset).is_err() {
+                    let off = jump_offset(*offset, target_offset);
+                    if let Err(rel_offset) = off {
                         errors.push(CompileError::BytecodeError {
                             error: format!(
                                 "jump target '{label}' is {rel_offset} instructions away, which \
@@ -492,7 +499,7 @@ fn resolve_label_references(
                             custom_label: Some("Branch target out of range".to_string()),
                         });
                     }
-                    inst.off = Some(Either::Right(rel_offset as i16));
+                    inst.off = Some(Either::Right(off.unwrap_or_default()));
                 }
             } else if inst.opcode == Opcode::Call
                 && let Some(Either::Left(label)) = &inst.imm
@@ -1281,5 +1288,27 @@ mod tests {
         ast.set_text_size(8);
         ast.set_rodata_size(8);
         ast
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// A jump that assembles lands on its label, and only jumps too far for
+    /// `off` are refused.
+    #[kani::proof]
+    fn jump_lands_on_its_label() {
+        let (from, to): (u32, u32) = (kani::any(), kani::any());
+        let (from, to) = (u64::from(from) * 8, u64::from(to) * 8);
+        // The VM continues at the instruction after the jump plus `off`.
+        let landing = |off: i64| from as i64 + 8 * (1 + off);
+        match jump_offset(from, to) {
+            Ok(off) => assert!(landing(off.into()) == to as i64),
+            Err(distance) => {
+                assert!(landing(distance) == to as i64);
+                assert!(i16::try_from(distance).is_err());
+            }
+        }
     }
 }

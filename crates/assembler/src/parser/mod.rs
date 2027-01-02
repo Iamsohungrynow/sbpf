@@ -677,3 +677,38 @@ fn extract_label_from_pair(
     let span = pair.as_span();
     Ok((pair.as_str().to_string(), span.start()..span.end()))
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Error texts are not part of the property and are expensive to model.
+    fn no_format(_: core::fmt::Arguments<'_>) -> String {
+        String::new()
+    }
+
+    /// An accepted immediate is stored in 32 bits without changing what the
+    /// instruction reads back, and every immediate that would change is refused.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_format)]
+    fn immediate_is_accepted_only_if_the_encoding_keeps_it() {
+        let Ok(opcode) = Opcode::try_from(kani::any::<u8>()) else {
+            return;
+        };
+        let value: i64 = kani::any();
+        let inst = Instruction {
+            opcode,
+            dst: None,
+            src: None,
+            off: None,
+            imm: Some(Either::Right(Number::Int(value))),
+            span: 0..0,
+        };
+        let sign_extended = i64::from(value as i32);
+        let zero_extended = i64::from(value as u32);
+        // 32-bit operations never look at the upper half.
+        let low_half_only = opcode.is_32bit() || opcode == Opcode::Stw;
+        let kept = value == sign_extended || (low_half_only && value == zero_extended);
+        assert!(validate_immediate_range(&inst).is_ok() == kept);
+    }
+}

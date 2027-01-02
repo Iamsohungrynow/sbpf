@@ -5,6 +5,8 @@ pub mod inst_param;
 pub mod instruction;
 pub mod opcode;
 pub mod optype;
+#[cfg(kani)]
+mod proofs;
 pub mod syscalls;
 pub mod syscalls_map;
 pub mod validate;

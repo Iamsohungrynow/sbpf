@@ -67,6 +67,9 @@ authors = [
 ]
 rust-version = "1.90"
 
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
 [workspace.dependencies]
 anyhow = "1.0.86"
 base64 = "0.22"

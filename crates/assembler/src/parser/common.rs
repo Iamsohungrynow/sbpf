@@ -548,3 +548,25 @@ pub(crate) fn check_arch_v3(pair: &Pair<Rule>, arch: SbpfArch) -> Result<(), Com
 
     Ok(())
 }
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// Error texts are not part of the property and are expensive to model.
+    fn no_format(_: core::fmt::Arguments<'_>) -> String {
+        String::new()
+    }
+
+    /// An accepted offset is stored unchanged, and every offset that would
+    /// change is refused.
+    #[kani::proof]
+    #[kani::stub(std::fmt::format, no_format)]
+    fn offset_is_accepted_only_if_the_encoding_keeps_it() {
+        let value: i128 = kani::any();
+        match offset_to_i16(value, 0..0) {
+            Ok(off) => assert!(i128::from(off) == value),
+            Err(_) => assert!(i128::from(value as i16) != value),
+        }
+    }
+}
